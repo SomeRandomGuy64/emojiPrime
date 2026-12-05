@@ -230,7 +230,27 @@ def load_phrases(build, cues):
             if nums:
                 sets[str(c["cue"])] = sorted(ms + nums, key=lambda m: m["start"])
         jdump(sets, path)
-    return jload(path)
+    return with_names(jload(path), cues)
+
+
+def with_names(sets, cues):
+    """Proper names (names.json) beat the set phrases and numbers they overlap: 2時3時 meaning にじさんじ shows its
+    logo, not 2️⃣ 3️⃣. Matched on every load, not cached, so existing builds pick up a new name on a re-run."""
+    import ep_media as M
+    import ep_names as N
+    names = N.match_names(M.add_bounds([dict(c) for c in cues if c["text"]]))
+    for cid, ns in names.items():
+        rest = [m for m in sets.get(cid, []) if not any(m["start"] < n["end"] and m["end"] > n["start"] for n in ns)]
+        sets[cid] = sorted(rest + ns, key=lambda m: m["start"])
+    return sets
+
+
+def set_sense(m):
+    """A set phrase's (or name's) fixed sense; a name brings its own logo."""
+    s = {"sense": m["gloss"], "emoji": clean_emoji(m["emoji"]), "set": [m["form"], m["start"]]}
+    if m.get("img"):
+        s.update(img=m["img"], title=m.get("title"), scale=m.get("scale", 1))
+    return s
 
 
 def inside(off, ms, length=1):
@@ -400,7 +420,7 @@ def dict_plan(c, ms, D, ans, gists=None):
             senses[lemma] = {"sense": s[0], "emoji": e, "img": s[2], "title": s[3]}
             chunks.append((off, 1, [e, surf]))
     for m in ms:
-        senses[m["phrase"]] = {"sense": m["gloss"], "emoji": clean_emoji(m["emoji"]), "set": [m["form"], m["start"]]}
+        senses[m["phrase"]] = set_sense(m)
         chunks.append((m["start"], 0, [clean_emoji(m["emoji"]), m["form"]]))
     for off, e, anc in grammar_chunks(text):
         if not inside(off, ms, len(anc)):
@@ -551,7 +571,7 @@ def cmd_candidates(a):
         if ms:  # set phrases win over the LLM's take on the same words
             senses = {lm: s for lm, s in senses.items() if not inside(c["words"][lm][1], ms, len(c["words"][lm][0]))}
             for m in ms:
-                senses[m["phrase"]] = {"sense": m["gloss"], "emoji": clean_emoji(m["emoji"]), "set": [m["form"], m["start"]]}
+                senses[m["phrase"]] = set_sense(m)
             if st.get("rebus") != "idea":
                 rebus = with_set_chunks(rebus, text, ms)
             queries = [q for q in queries if not (q["anchor"] and inside(text.find(q["anchor"]), ms, len(q["anchor"])))]
@@ -563,13 +583,14 @@ def cmd_candidates(a):
         log(f"{n_bad} rebus anchor(s) weren't substrings of their line; those emoji get approximate timing")
     jdump(plan, os.path.join(build, "plan_a.json"))
 
-    wanted = [lm for p in plan.values() for lm, s in p["senses"].items() if s["emoji"] and s["sense"] != "数"]
+    wanted = [lm for p in plan.values() for lm, s in p["senses"].items()
+              if s["emoji"] and s["sense"] != "数" and not s.get("img")]
     search = IR.search_many(wanted + [q["q"] for p in plan.values() for q in p["queries"]], N_CAND)
     items, seen = [], {}
     for cid, p in plan.items():
         for lemma, s in p["senses"].items():
-            if not s["emoji"] or s["sense"] == "数" or (lemma, s["sense"]) in seen:
-                continue  # numbers are drawn digit by digit; a set phrase keeps its emoji if no illustration fits
+            if not s["emoji"] or s["sense"] == "数" or s.get("img") or (lemma, s["sense"]) in seen:
+                continue  # numbers are drawn digit by digit; a name has its logo; a set phrase keeps its emoji if no illustration fits
             seen[(lemma, s["sense"])] = None
             cand = search.get(lemma)
             if cand:
@@ -596,6 +617,33 @@ def cmd_candidates(a):
     print(f"\nthen: {next_cmd('build', video, a.out)}")
 
 
+def names_into_plan(plan_a, cues, st):
+    """Puts proper names (names.json) into a plan made before they were added, at build time, so an existing build
+    picks them up without redoing step A or B. Same effect as at the candidates step: the name's logo replaces the
+    pictures, numbers and rebus chunks inside it. A no-op for a plan that already has them."""
+    import ep_media as M
+    import ep_names as N
+    spoken = M.add_bounds([dict(c) for c in cues if c["text"]])
+    by_id = {str(c["cue"]): c for c in spoken}
+    for cid, ns in N.match_names(spoken).items():
+        p, c = plan_a.get(cid), by_id[cid]
+        if not p:
+            continue
+        def covered(lemma, s):
+            if s.get("set"):
+                return inside(s["set"][1], ns, len(s["set"][0]))
+            w = c["words"].get(lemma)
+            return bool(w) and inside(w[1], ns, len(w[0]))
+        p["senses"] = {lm: s for lm, s in p["senses"].items() if not covered(lm, s)}
+        for n in ns:
+            p["senses"][n["phrase"]] = set_sense(n)
+        if st.get("rebus") != "idea":
+            p["rebus"] = with_set_chunks(p["rebus"], c["text"], ns)
+        for q in p.get("queries", []):  # marked, not removed: step B's answers refer to them by index
+            if q["anchor"] and inside(c["text"].find(q["anchor"]), ns, len(q["anchor"])):
+                q["drop"] = True
+
+
 def cmd_build(a):
     import ep_media as M
     import ep_overlay as O
@@ -605,6 +653,7 @@ def cmd_build(a):
     plan_a, search = jload(os.path.join(build, "plan_a.json")), jload(os.path.join(build, "search.json"))
     items = jload(os.path.join(build, "items.json"))
     B = read_answers(build, "B") if items else {}
+    names_into_plan(plan_a, cues, st)
 
     word_img, vlog = {}, {}
     for it in items:
@@ -638,10 +687,10 @@ def cmd_build(a):
                         log(f"download failed for {lemma} ({e})")
                 words[lemma] = {"emoji": s["emoji"], "sense": s["sense"], "image": img[0] if img else None,
                                 "url": img[2] if img else None,
-                                "title": img[1] if img else s["emoji"]}
+                                "title": img[1] if img else s["emoji"], "scale": s.get("scale", 1)}
         plan[cid] = {"rebus": p["rebus"], "words": words,
                      "vlog": [{"image": path, "url": url, "title": title, "anchor": p["queries"][n]["anchor"]}
-                              for n, path, title, url in sorted(vlog.get(cid, []))]}
+                              for n, path, title, url in sorted(vlog.get(cid, [])) if not p["queries"][n].get("drop")]}
         for g in p.get("gist", []):  # medium: step M's gist word, already resolved to an illustration
             try:
                 path = g["img"] if a.web_only else IR.fetch_image(g["img"])

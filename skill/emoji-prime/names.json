@@ -1,0 +1,18 @@
+{
+ "_doc": "Proper names (companies, groups) that show as their own logo instead of the pictures for the words they're spelled with. Each matches like a set phrase (on token boundaries, beating set phrases and numbers). forms always mean the name. maybe forms are also ordinary words (2時3時 is two o'clock, three o'clock), so they count only when the video has evidence of the name somewhere (an evidence word or one of the forms) and no time words sit right next to them (not_before / not_after, regexes). scale enlarges the logo, since wide logos are fitted into a square box. emoji is the rebus chunk.",
+ "names": [
+  {
+   "name": "にじさんじ",
+   "gloss": "VTuber事務所のにじさんじ",
+   "emoji": "🌈",
+   "img": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/44/Nijisanji_logo.svg/500px-Nijisanji_logo.svg.png",
+   "title": "にじさんじのロゴ",
+   "scale": 2.2,
+   "forms": ["にじさんじ", "ニジサンジ", "Nijisanji", "NIJISANJI", "虹三時", "2434", "２４３４"],
+   "maybe": ["2時3時", "2時、3時", "2時 3時", "２時３時", "２時、３時", "二時三時", "二時、三時"],
+   "evidence": ["ライバー", "VTuber", "Vtuber", "vtuber", "ブイチューバー", "Vチューバー", "期生", "ANYCOLOR", "エニーカラー", "いちから", "樋口楓", "樋口かえで", "でろーん"],
+   "not_before": "(夜中|深夜|朝|夜|午前|午後|明け方|昼|夕方|毎日|毎晩)[のに\\s]*$",
+   "not_after": "^[、\\s]*(ぐらい|くらい|位|頃|ごろ|まで|過ぎ|すぎ|半|に寝|に起|間|台)"
+  }
+ ]
+}
