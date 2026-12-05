@@ -35,13 +35,13 @@ def row_scale(base, row, cap, width):
 def row_parts(row, web_only, step=ROW_STEP):
     """A picture with digits in it as stickers side by side, the digits as Irasutoya images: 1️⃣7️⃣ -> [1, 7]. Each part
     is a word payload, with dx its offset from the row's centre. None if the row has no digits."""
-    glyphs = [str(k) for g in graphemes(row) for k in ([1, 0] if g == "🔟" else [g[0]] if g[0].isdigit() else [g])]
-    if not any(g.isdigit() for g in glyphs):
+    glyphs = [str(k) for g in graphemes(row) for k in ([1, 0] if g == "🔟" else [g[0]] if g[0] in DIGITS else [g])]
+    if not any(g in DIGITS for g in glyphs):
         return None
     parts = []
     for k, g in enumerate(glyphs):
         dx = round((k - (len(glyphs) - 1) / 2) * step, 3)
-        if g.isdigit():
+        if g in DIGITS:
             url = DIGITS[g]
             parts.append({"image": url if web_only else fetch_image(url), "url": url, "title": g, "dx": dx})
         else:
